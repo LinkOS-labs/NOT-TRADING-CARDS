@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>NOT TRADING CARDS | Mint</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.12.0/dist/ethers.umd.min.js"></script>
+</head>
+
+<body>
+<div class="page-wrapper camo-bg">
+
+  <header class="navbar">
+    <div class="nav-left">
+      <div class="logo-dot"></div>
+      <div>
+        <div class="nav-title">NOT TRADING CARDS</div>
+        <div class="nav-sub">Mint</div>
+      </div>
+    </div>
+
+    <nav class="nav-links">
+      <a href="index.html">Home</a>
+      <a href="mint.html" class="nav-active">Mint</a>
+      <a href="about.html">Lore</a>
+      <a class="nav-cta" href="https://opensea.io/es/collection/not-trading-cards-946787740" target="_blank">OpenSea</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="section">
+      <h2 class="section-title" style="text-align:center;">Mint Your Card</h2>
+      <p class="section-sub" style="text-align:center;">
+        Live mint on BASE — price: <strong>0.0001 ETH</strong> each.
+      </p>
+
+      <div id="supply" class="supply" style="text-align:center;margin-bottom:18px;">
+        Loading supply…
+      </div>
+
+      <div class="mint-card">
+        <div class="mint-label">Quantity</div>
+        <input id="qty" class="mint-input" type="number" min="1" max="20" value="1">
+
+        <button id="connectBtn" class="btn-primary" style="margin-top:15px;">
+          Connect Wallet
+        </button>
+
+        <button id="mintBtn" class="btn-outline" style="margin-top:10px;" disabled>
+          Mint
+        </button>
+
+        <div id="status" class="status" style="margin-top:14px;">Status: Idle</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Contract:
+    <a href="https://basescan.org/address/0x8d5ffe55861d497bc621af34526d42b59d13d57c" target="_blank">
+      0x8d5f...57c
+    </a>
+    · Marketplace:
+    <a href="https://opensea.io/es/collection/not-trading-cards-946787740" target="_blank">OpenSea</a>
+  </footer>
+
+</div>
+
+<script>
+const CONTRACT_ADDRESS = "0x8d5ffe55861d497bc621af34526d42b59d13d57c";
+const RPC_URL = "https://mainnet.base.org";
+
+const ABI = [
+  "function mint(uint256 quantity) external payable",
+  "function MINT_PRICE() view returns (uint256)",
+  "function totalMinted() view returns (uint256)",
+  "function MAX_SUPPLY() view returns (uint256)"
+];
+
+// Load supply
+(async () => {
+  try {
+    const rpc = new ethers.JsonRpcProvider(RPC_URL);
+    const readC = new ethers.Contract(CONTRACT_ADDRESS, ABI, rpc);
+    const minted = await readC.totalMinted();
+    const max = await readC.MAX_SUPPLY();
+    document.getElementById('supply').textContent =
+      `Minted: ${minted.toString()} / ${max.toString()}`;
+  } catch {
+    document.getElementById('supply').textContent = "Minted: ? / ?";
+  }
+})();
+
+let provider, signer, contract;
+
+document.getElementById("connectBtn").onclick = async () => {
+  try {
+    provider = new ethers.BrowserProvider(window.ethereum);
+    signer = await provider.getSigner();
+    contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+
+    document.getElementById("mintBtn").disabled = false;
+    document.getElementById("status").textContent = "Wallet connected.";
+  } catch (err) {
+    document.getElementById("status").textContent = err.message;
+  }
+};
+
+document.getElementById("mintBtn").onclick = async () => {
+  try {
+    const qty = Number(document.getElementById("qty").value);
+    if (qty < 1) return;
+
+    const price = await contract.MINT_PRICE();
+    const total = price * BigInt(qty);
+
+    document.getElementById("status").textContent = "Sending transaction...";
+
+    const tx = await contract.mint(qty, { value: total });
+    const receipt = await tx.wait();
+
+    document.getElementById("status").textContent =
+      `Mint confirmed! Tx: ${receipt.hash}`;
+  } catch (err) {
+    document.getElementById("status").textContent = err.message;
+  }
+};
+</script>
+
+</body>
+</html>
