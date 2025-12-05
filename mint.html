@@ -2,11 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>NOT TRADING CARDS | Mint</title>
+  <title>Mint • NOT TRADING CARDS</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.12.0/dist/ethers.umd.min.js"></script>
 </head>
-
 <body>
 <div class="page-wrapper camo-bg">
 
@@ -18,7 +17,6 @@
         <div class="nav-sub">Mint</div>
       </div>
     </div>
-
     <nav class="nav-links">
       <a href="index.html">Home</a>
       <a href="mint.html" class="nav-active">Mint</a>
@@ -31,36 +29,48 @@
     <section class="section">
       <h2 class="section-title" style="text-align:center;">Mint Your Card</h2>
       <p class="section-sub" style="text-align:center;">
-        Live mint on BASE — price: <strong>0.0001 ETH</strong> each.
+        Connect any EVM wallet on Base.<br>
+        Mint price: <strong>0.0001 ETH</strong>
       </p>
 
       <div id="supply" class="supply" style="text-align:center;margin-bottom:18px;">
         Loading supply…
       </div>
 
-      <div class="mint-card">
-        <div class="mint-label">Quantity</div>
-        <input id="qty" class="mint-input" type="number" min="1" max="20" value="1">
+      <div class="mint-card-outer">
+        <div class="mint-card">
+          <div class="mint-label">Quantity</div>
+          <input type="number" id="qty" class="mint-input" min="1" max="20" value="1">
 
-        <button id="connectBtn" class="btn-primary" style="margin-top:15px;">
-          Connect Wallet
-        </button>
+          <div style="margin-top:18px;">
+            <button id="connectBtn" class="btn-primary" style="width:100%;margin-bottom:8px;">
+              Connect Wallet
+            </button>
+            <button id="mintBtn" class="btn-outline" style="width:100%;" disabled>
+              Mint Cards
+            </button>
+          </div>
 
-        <button id="mintBtn" class="btn-outline" style="margin-top:10px;" disabled>
-          Mint
-        </button>
+          <div id="status" class="status" style="margin-top:14px;">
+            Status: Idle
+          </div>
 
-        <div id="status" class="status" style="margin-top:14px;">Status: Idle</div>
+          <p class="mint-help">
+            ✔ Works with MetaMask, Phantom, Coinbase Wallet, etc.<br>
+            ✔ Make sure your wallet is on <strong>BASE</strong>.
+          </p>
+        </div>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    Contract:
-    <a href="https://basescan.org/address/0x8d5ffe55861d497bc621af34526d42b59d13d57c" target="_blank">
+    Mint live on BASE · Contract:
+    <a href="https://basescan.org/address/0x8d5ffe55861d497bc621af34526d42b59d13d57c"
+       target="_blank" style="color:var(--accent);text-decoration:none;">
       0x8d5f...57c
     </a>
-    · Marketplace:
+    ·
     <a href="https://opensea.io/es/collection/not-trading-cards-946787740" target="_blank">OpenSea</a>
   </footer>
 
@@ -77,17 +87,35 @@ const ABI = [
   "function MAX_SUPPLY() view returns (uint256)"
 ];
 
-// Load supply
+function log(msg) {
+  document.getElementById("status").textContent = msg;
+}
+
+function getAnyProvider() {
+  if (window.ethereum && Array.isArray(window.ethereum.providers)) {
+    const list = window.ethereum.providers;
+    const mm = list.find(p => p.isMetaMask);
+    if (mm) return mm;
+    const ph = list.find(p => p.isPhantom);
+    if (ph) return ph;
+    return list[0];
+  }
+  if (window.phantom && window.phantom.ethereum) return window.phantom.ethereum;
+  if (window.ethereum) return window.ethereum;
+  return null;
+}
+
+// supply
 (async () => {
   try {
     const rpc = new ethers.JsonRpcProvider(RPC_URL);
     const readC = new ethers.Contract(CONTRACT_ADDRESS, ABI, rpc);
     const minted = await readC.totalMinted();
     const max = await readC.MAX_SUPPLY();
-    document.getElementById('supply').textContent =
+    document.getElementById("supply").textContent =
       `Minted: ${minted.toString()} / ${max.toString()}`;
-  } catch {
-    document.getElementById('supply').textContent = "Minted: ? / ?";
+  } catch (e) {
+    document.getElementById("supply").textContent = "Minted: ? / ?";
   }
 })();
 
@@ -95,37 +123,62 @@ let provider, signer, contract;
 
 document.getElementById("connectBtn").onclick = async () => {
   try {
-    provider = new ethers.BrowserProvider(window.ethereum);
+    const injected = getAnyProvider();
+    if (!injected) {
+      log("⚠ No EVM wallet detected.");
+      return;
+    }
+    const accounts = await injected.request({ method: "eth_requestAccounts" });
+    const wallet = accounts[0];
+
+    provider = new ethers.BrowserProvider(injected);
     signer = await provider.getSigner();
     contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
 
+    const net = await provider.getNetwork();
+
+    log(`✅ Connected: ${wallet}\nChain: ${net.chainId.toString()}`);
     document.getElementById("mintBtn").disabled = false;
-    document.getElementById("status").textContent = "Wallet connected.";
   } catch (err) {
-    document.getElementById("status").textContent = err.message;
+    log("❌ Connect error:\n" + (err.message || err));
   }
 };
 
 document.getElementById("mintBtn").onclick = async () => {
   try {
-    const qty = Number(document.getElementById("qty").value);
-    if (qty < 1) return;
+    if (!contract) {
+      log("Connect wallet first.");
+      return;
+    }
+
+    const qty = parseInt(document.getElementById("qty").value);
+    if (!qty || qty < 1) {
+      log("Enter a valid quantity.");
+      return;
+    }
 
     const price = await contract.MINT_PRICE();
-    const total = price * BigInt(qty);
+    const totalCost = price * BigInt(qty);
 
-    document.getElementById("status").textContent = "Sending transaction...";
+    log("⏳ Sending mint transaction…");
 
-    const tx = await contract.mint(qty, { value: total });
+    const tx = await contract.mint(qty, {
+      value: totalCost,
+      gasLimit: 250000n * BigInt(qty)
+    });
+
+    log("⏳ Waiting for confirmation…\nTx: " + tx.hash);
     const receipt = await tx.wait();
-
-    document.getElementById("status").textContent =
-      `Mint confirmed! Tx: ${receipt.hash}`;
+    log("✅ Mint confirmed!\nTx: " + receipt.hash);
   } catch (err) {
-    document.getElementById("status").textContent = err.message;
+    log("❌ Mint error:\n" + (err.reason || err.message || err));
   }
 };
 </script>
+
+</body>
+</html>
+
 
 </body>
 </html>
